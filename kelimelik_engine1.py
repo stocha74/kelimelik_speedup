@@ -1535,21 +1535,80 @@ def find_possible_words_and_orientations2(available_letters, word_parts, diction
 ####################################################
 
 from itertools import permutations
+from collections import Counter
+
+
+def _get_dictionary_word_index(dictionary):
+    """
+    Sözlüğün uppercase kelime kümesini ve prefix kümesini cache'ler.
+    Aynı sözlükle yapılan tekrar çağrılarda hazırlık maliyeti ortadan kalkar.
+    """
+    cache_key = (id(dictionary), len(dictionary))
+
+    if not hasattr(find_valid_words_from_available_with_orientations, "_dict_index_cache"):
+        find_valid_words_from_available_with_orientations._dict_index_cache = {}
+
+    cache = find_valid_words_from_available_with_orientations._dict_index_cache
+    cached = cache.get(cache_key)
+    if cached is None or cached[0] is not dictionary:
+        words = {w.upper() for w in dictionary if len(w) >= 2}
+        prefixes = set()
+        for w in words:
+            for i in range(1, len(w)):
+                prefixes.add(w[:i])
+        cache[cache_key] = (dictionary, words, prefixes)
+
+    _, words, prefixes = cache[cache_key]
+    return cache_key, (words, prefixes)
+
 
 def find_valid_words_from_available_with_orientations(available_letters, dictionary):
-    valid_words = set()
+    """
+    Rack'ten üretilebilecek kelimeleri prefix-pruning DFS ile bulur.
+    - Tüm permütasyonları körlemesine üretmez.
+    - Sözlük/prefix hazırlığını ve rack sonucunu cache'ler.
+    """
     available_letters = available_letters.upper()
-    dictionary_set = {word.upper() for word in dictionary}
+    rack_signature = ''.join(sorted(available_letters))
+    dict_cache_key, (dictionary_set, prefix_set) = _get_dictionary_word_index(dictionary)
 
-    # 2 harften başlayarak 7 harfe kadar olan tüm permütasyonları deniyoruz
-    for length in range(2, len(available_letters) + 1):
-        for p in permutations(available_letters, length):
-            word = ''.join(p)
-            if word in dictionary_set:
-                valid_words.add((word, "horizontal"))
-                valid_words.add((word, "vertical"))
+    if not hasattr(find_valid_words_from_available_with_orientations, "_rack_cache"):
+        find_valid_words_from_available_with_orientations._rack_cache = {}
 
-    return sorted(valid_words)
+    rack_cache = find_valid_words_from_available_with_orientations._rack_cache
+    cache_key = (dict_cache_key, rack_signature)
+    if cache_key in rack_cache:
+        return rack_cache[cache_key]
+
+    rack_counter = Counter(available_letters)
+    rack_len = len(available_letters)
+    found_words = set()
+
+    def dfs(prefix):
+        if len(prefix) >= 2 and prefix in dictionary_set:
+            found_words.add(prefix)
+        if len(prefix) == rack_len:
+            return
+        if prefix and (prefix not in prefix_set) and (prefix not in dictionary_set):
+            return
+
+        for ch, count in rack_counter.items():
+            if count == 0:
+                continue
+            rack_counter[ch] -= 1
+            dfs(prefix + ch)
+            rack_counter[ch] += 1
+
+    dfs("")
+
+    valid_words = []
+    for word in found_words:
+        valid_words.append((word, "horizontal"))
+        valid_words.append((word, "vertical"))
+
+    result = sorted(valid_words)
+    rack_cache[cache_key] = result
+    return result
 
 ###########################################################
 
